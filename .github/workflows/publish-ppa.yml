@@ -96,11 +96,9 @@ jobs:
           rm -rf src/debian
           cp -a packaging/debian src/debian
           upver="${{ inputs.tier_ref }}"; upver="${upver#v}"
-          # Sanity: the embedded VERSION file must match the tag.
-          file_ver="$(head -n1 src/VERSION | tr -d '[:space:]')"
-          if [ "$file_ver" != "$upver" ]; then
-            echo "::error::src/VERSION ($file_ver) != tag ($upver)"; exit 1
-          fi
+          # Upstream no longer ships VERSION. Its CMake reads the version from
+          # TIER_VERSION_OVERRIDE, which debian/rules derives from the changelog
+          # generated below (a Launchpad source build has no .git metadata).
           packaging/scripts/make-changelog.sh "$upver" "${{ inputs.series }}" "${{ inputs.revision }}" src
           # Drop VCS metadata so it does not bloat the native source tarball.
           find src -name .git -prune -exec rm -rf {} +
