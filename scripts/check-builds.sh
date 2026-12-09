@@ -34,6 +34,9 @@ apt_available=$(curl -fsSL \
     | zcat \
     | awk '/^Package: tierd/{found=1} found && /^Version:/{print $2; exit}')
 
+binaries=$(curl -fsSL \
+    "https://api.launchpad.net/1.0/~${ppa_owner}/+archive/ubuntu/${ppa_name}?ws.op=getPublishedBinaries&binary_name=tierd&order_by_date=true")
+
 # Build a JSON array: one object per active version.
 builds_arr="[]"
 if [ -n "$active_vers" ]; then
@@ -41,10 +44,12 @@ if [ -n "$active_vers" ]; then
         source_status=$(echo "$sources" \
             | jq -r --arg v "$ver" '.entries[] | select(.source_package_version == $v) | .status' \
             | head -n1)
+        binary_status=$(echo "$binaries" \
+            | jq -r --arg v "$ver" '[.entries[] | select(.binary_package_version == $v) | .status] | first // "unknown"')
         builds=$(echo "$all_builds" \
             | jq --arg v "$ver" '[.entries[] | select(.source_package_version == $v) | {arch: .arch_tag, state: .buildstate}]')
-        entry=$(jq -n --arg ver "$ver" --arg st "$source_status" --argjson b "$builds" \
-            '{version: $ver, status: $st, builds: $b}')
+        entry=$(jq -n --arg ver "$ver" --arg src "$source_status" --arg bin "$binary_status" --argjson b "$builds" \
+            '{version: $ver, source_status: $src, binary_status: $bin, builds: $b}')
         builds_arr=$(echo "$builds_arr" | jq --argjson e "$entry" '. + [$e]')
     done <<< "$active_vers"
 fi
