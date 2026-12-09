@@ -24,25 +24,30 @@ sources=$(curl -fsSL \
 active_vers=$(echo "$sources" \
     | jq -r '[.entries[] | select(.status == "Published" or .status == "Pending") | .source_package_version] | unique[]')
 
-if [ -z "$active_vers" ]; then
-    echo "[]"
-    exit 0
-fi
-
 all_builds=$(curl -fsSL \
     "https://api.launchpad.net/1.0/~${ppa_owner}/+archive/ubuntu/${ppa_name}?ws.op=getBuildRecords&source_name=tierd")
 
-# Build a single JSON array: one object per active version.
-result="[]"
-while IFS= read -r ver; do
-    source_status=$(echo "$sources" \
-        | jq -r --arg v "$ver" '.entries[] | select(.source_package_version == $v) | .status' \
-        | head -n1)
-    builds=$(echo "$all_builds" \
-        | jq --arg v "$ver" '[.entries[] | select(.source_package_version == $v) | {arch: .arch_tag, state: .buildstate}]')
-    entry=$(jq -n --arg ver "$ver" --arg st "$source_status" --argjson b "$builds" \
-        '{version: $ver, status: $st, builds: $b}')
-    result=$(echo "$result" | jq --argjson e "$entry" '. + [$e]')
-done <<< "$active_vers"
+# What apt would actually install right now — the Packages index is updated
+# separately from the API status and may lag by several minutes after publish.
+apt_available=$(curl -fsSL \
+    "https://ppa.launchpadcontent.net/${ppa_owner}/${ppa_name}/ubuntu/dists/noble/main/binary-amd64/Packages.gz" \
+    | zcat \
+    | awk '/^Package: tierd/{found=1} found && /^Version:/{print $2; exit}')
 
-echo "$result"
+# Build a JSON array: one object per active version.
+builds_arr="[]"
+if [ -n "$active_vers" ]; then
+    while IFS= read -r ver; do
+        source_status=$(echo "$sources" \
+            | jq -r --arg v "$ver" '.entries[] | select(.source_package_version == $v) | .status' \
+            | head -n1)
+        builds=$(echo "$all_builds" \
+            | jq --arg v "$ver" '[.entries[] | select(.source_package_version == $v) | {arch: .arch_tag, state: .buildstate}]')
+        entry=$(jq -n --arg ver "$ver" --arg st "$source_status" --argjson b "$builds" \
+            '{version: $ver, status: $st, builds: $b}')
+        builds_arr=$(echo "$builds_arr" | jq --argjson e "$entry" '. + [$e]')
+    done <<< "$active_vers"
+fi
+
+jq -n --arg apt "${apt_available:-unknown}" --argjson builds "$builds_arr" \
+    '{apt_available: $apt, builds: $builds}'

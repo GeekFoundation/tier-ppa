@@ -33,6 +33,30 @@ The binary reports the clean upstream version (`0.8.0`).
 running; `postinst` restarts it only if that flag is present. A running node
 picks up the new binary automatically; a deliberately stopped node stays stopped.
 
+## Canary on foundation nodes first
+
+Validators install from this PPA with automatic updates, so a release
+published here reaches every validator within about a day. A bad release would
+take the whole validator set down at once. So every release runs on the
+foundation's own nodes (the `ganesha` nodes) before it is published here:
+
+1. Install the tagged release on the foundation nodes from the GitHub release
+   `.deb` (tier-core `scripts/update.sh`, or `apt install ./tierd_X.Y.Z_amd64.deb`
+   and `systemctl restart tierd`). These nodes must not take `tierd` from this
+   PPA automatically, or they would update together with everyone else.
+2. Let it run for at least 24 hours. Check:
+   - `tierd` stays up (`systemctl status tierd`, no restarts in
+     `journalctl -u tierd`);
+   - `tierctl peers` shows the usual backbone, with the new version on the
+     foundation nodes;
+   - each witness's `/status` shows the same validators reachable as before the
+     update (`summary.reachable` does not drop).
+3. Only then publish to the PPA (below). If anything regressed, fix it and cut a
+   new tag instead.
+
+Skip the canary only for an emergency fix to a release that is already broken
+in the field, and say so in the release notes.
+
 ## Publishing a release
 
 ```bash
