@@ -103,8 +103,8 @@ fi
 CONFIG_DST="/etc/tier/tierd.toml"
 CONFIG_SRC="/usr/share/doc/${PACKAGE}/tierd.${PRESET}.toml"
 
-# The package ships its own $CONFIG_DST (preset "client"), so whether the
-# operator already had a config must be recorded before installing.
+# The package creates its own $CONFIG_DST (preset "client") on a first install,
+# so whether the operator already had a config must be recorded before installing.
 CONFIG_EXISTED=false
 if [ -e "$CONFIG_DST" ]; then
     CONFIG_EXISTED=true
@@ -121,10 +121,9 @@ fi
 
 # ---------------------------------------------------------------------------
 # Step 3: apply config preset
-# Replaces the default config that the package has just installed. A config that
+# Replaces the default config that the package has just created. A config that
 # existed before this run is never overwritten, so re-runs are safe. If the
-# packaged default already has the requested preset it is left untouched: it is
-# a conffile, and a needless change could hold back unattended upgrades.
+# packaged default already has the requested preset it is left untouched.
 # ---------------------------------------------------------------------------
 step "Applying preset '${PRESET}'"
 

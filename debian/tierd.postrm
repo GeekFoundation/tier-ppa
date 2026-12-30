@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+# debian/tierd.postinst created the node config, so purge removes it (dpkg
+# removes only the files the package itself installed).
+if [ "$1" = "purge" ]; then
+    rm -f /etc/tier/tierd.toml
+    rmdir /etc/tier 2>/dev/null || true
+fi
+
+#DEBHELPER#
+
+exit 0
