@@ -9,9 +9,10 @@
 #
 # Options:
 #   --preset=<name>        Node config preset: client (default) or validator.
-#                          Copies /usr/share/doc/tierd/tierd.<name>.toml to
-#                          /etc/tier/tierd.toml on first install. Skipped if
-#                          the config file already exists.
+#                          Applied to /etc/tier/tierd.toml only if that file
+#                          did not exist before this run; an existing config is
+#                          never changed (a warning is printed if its preset
+#                          differs from the requested one).
 #   --unattended-upgrade   Also configure Ubuntu's unattended-upgrades to keep
 #                          tierd updated automatically.
 #
@@ -22,6 +23,7 @@ set -euo pipefail
 PPA="geekfoundation/tier"
 PACKAGE="tierd"
 PRESET="client"
+PRESET_EXPLICIT=false
 AUTO_UPGRADE=false
 
 # ---------------------------------------------------------------------------
@@ -34,6 +36,7 @@ for arg in "$@"; do
             ;;
         --preset=client|--preset=validator)
             PRESET="${arg#--preset=}"
+            PRESET_EXPLICIT=true
             ;;
         --preset=*)
             echo "error: unknown preset '${arg#--preset=}'; valid values: client, validator" >&2
@@ -62,6 +65,11 @@ need_root() {
 step() { echo "==> $*"; }
 skip() { echo "    (skip) $*"; }
 
+# Print the value of the top-level `preset` key, or nothing if it is not set.
+config_preset() {
+    sed -n '/^[[:space:]]*\[/q; s/^[[:space:]]*preset[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1"
+}
+
 # ---------------------------------------------------------------------------
 # Checks
 # ---------------------------------------------------------------------------
@@ -75,10 +83,12 @@ fi
 # ---------------------------------------------------------------------------
 # Step 1: add-apt-repository if the PPA source is not yet present
 # ---------------------------------------------------------------------------
+# compgen -G succeeds if the glob matches anything. Do not use `ls a b | grep`:
+# only one of the two formats exists, so ls fails and pipefail hides the match.
 ppa_list="/etc/apt/sources.list.d/${_ppa_owner}-ubuntu-${_ppa_name}-*.list"
 ppa_sources="/etc/apt/sources.list.d/${_ppa_owner}-ubuntu-${_ppa_name}-*.sources"
 
-if ls $ppa_list $ppa_sources 2>/dev/null | grep -q .; then
+if compgen -G "$ppa_list" >/dev/null || compgen -G "$ppa_sources" >/dev/null; then
     skip "PPA ppa:${PPA} already added"
 else
     step "Adding PPA ppa:${PPA}"
@@ -90,26 +100,38 @@ fi
 # ---------------------------------------------------------------------------
 # Step 2: install the package
 # ---------------------------------------------------------------------------
+CONFIG_DST="/etc/tier/tierd.toml"
+CONFIG_SRC="/usr/share/doc/${PACKAGE}/tierd.${PRESET}.toml"
+
+# The package ships its own $CONFIG_DST (preset "client"), so whether the
+# operator already had a config must be recorded before installing.
+CONFIG_EXISTED=false
+if [ -e "$CONFIG_DST" ]; then
+    CONFIG_EXISTED=true
+fi
+
 if dpkg-query -W -f='${Status}' "$PACKAGE" 2>/dev/null | grep -q "install ok installed"; then
     skip "$PACKAGE is already installed ($(dpkg-query -W -f='${Version}' "$PACKAGE"))"
 else
     step "Installing $PACKAGE"
-    apt-get install -y "$PACKAGE"
+    # Keep an existing config without asking: under `curl | bash` stdin is this
+    # script, so a dpkg conffile prompt would read its answer from the script.
+    apt-get install -y -o Dpkg::Options::=--force-confold "$PACKAGE"
 fi
 
 # ---------------------------------------------------------------------------
 # Step 3: apply config preset
-# Copies the example config shipped by the package only on first install
-# (i.e. when /etc/tier/tierd.toml does not yet exist). Never overwrites an
-# existing config so re-runs and upgrades are safe.
+# Replaces the default config that the package has just installed. A config that
+# existed before this run is never overwritten, so re-runs are safe. If the
+# packaged default already has the requested preset it is left untouched: it is
+# a conffile, and a needless change could hold back unattended upgrades.
 # ---------------------------------------------------------------------------
-CONFIG_DST="/etc/tier/tierd.toml"
-CONFIG_SRC="/usr/share/doc/${PACKAGE}/tierd.${PRESET}.toml"
-
 step "Applying preset '${PRESET}'"
 
-if [ -f "$CONFIG_DST" ]; then
+if [ "$CONFIG_EXISTED" = true ]; then
     skip "$CONFIG_DST already exists — not overwritten"
+elif [ -f "$CONFIG_DST" ] && [ "$(config_preset "$CONFIG_DST")" = "$PRESET" ]; then
+    skip "the packaged $CONFIG_DST already uses preset '${PRESET}'"
 elif [ ! -f "$CONFIG_SRC" ]; then
     echo "error: preset file not found: $CONFIG_SRC" >&2
     echo "       the installed package version may not support this preset" >&2
@@ -138,7 +160,7 @@ if [ "$AUTO_UPGRADE" = true ]; then
         # the PPA slug in edge cases).
         origin=$(grep "^Origin:" \
             /var/lib/apt/lists/ppa.launchpadcontent.net_${_ppa_owner}_${_ppa_name}_ubuntu_dists_*_InRelease \
-            2>/dev/null | head -n1 | awk '{print $2}')
+            2>/dev/null | head -n1 | awk '{print $2}' || true)
 
         if [ -z "$origin" ]; then
             echo "error: could not determine apt Origin for ppa:${PPA}" >&2
@@ -167,7 +189,13 @@ fi
 # ---------------------------------------------------------------------------
 echo
 echo "tierd $(dpkg-query -W -f='${Version}' "$PACKAGE") is installed."
-echo "Preset: ${PRESET}"
+# Report what the config file says, not what was requested.
+actual_preset=$(config_preset "$CONFIG_DST")
+echo "Preset: ${actual_preset:-not set} (from $CONFIG_DST)"
+if [ "$PRESET_EXPLICIT" = true ] && [ "$actual_preset" != "$PRESET" ]; then
+    echo "warning: requested preset '${PRESET}' was NOT applied: the config already existed." >&2
+    echo "         To switch, set preset = \"${PRESET}\" in $CONFIG_DST and restart tierd." >&2
+fi
 if [ "$AUTO_UPGRADE" = true ]; then
     echo "Automatic updates: enabled (unattended-upgrades)"
 else

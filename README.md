@@ -7,9 +7,11 @@ Requires Ubuntu 24.04 (noble).
 
 ## Install
 
-The install script adds the PPA, installs `tierd`, and copies a node config
+The install script adds the PPA, installs `tierd`, and applies a node config
 preset to `/etc/tier/tierd.toml`. It is idempotent — re-running skips steps
-that are already done and never overwrites an existing config.
+that are already done and never overwrites an existing config. If an existing
+config has a different preset than the one requested, the script prints a
+warning; edit `preset` in the file and restart `tierd` to switch.
 
 **Client node:**
 
