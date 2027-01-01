@@ -101,7 +101,12 @@ fi
 # Step 2: install the package
 # ---------------------------------------------------------------------------
 CONFIG_DST="/etc/tier/tierd.toml"
-CONFIG_SRC="/usr/share/doc/${PACKAGE}/tierd.${PRESET}.toml"
+# Presets sit beside the template; releases before 0.9 put them in the doc dir
+# (which minimized images leave out).
+CONFIG_SRC="/usr/share/tier/tierd.${PRESET}.toml"
+if [ ! -f "$CONFIG_SRC" ] && [ -f "/usr/share/doc/${PACKAGE}/tierd.${PRESET}.toml" ]; then
+    CONFIG_SRC="/usr/share/doc/${PACKAGE}/tierd.${PRESET}.toml"
+fi
 
 # The package creates its own $CONFIG_DST (preset "client") on a first install,
 # so whether the operator already had a config must be recorded before installing.

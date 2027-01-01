@@ -14,6 +14,9 @@ if [ "$1" = "configure" ] && [ -z "$2" ]; then
     # unattended-upgrades skip tierd. Never replaces an existing file.
     if [ ! -e /etc/tier/tierd.toml ] && [ -f /usr/share/tier/tierd.toml ]; then
         install -D -m 0644 /usr/share/tier/tierd.toml /etc/tier/tierd.toml
+        # What was written, so upstream's scripts/install.sh knows the config
+        # is still unedited even after the template changes in a later release.
+        md5sum /etc/tier/tierd.toml | cut -d' ' -f1 > /etc/tier/.tierd.toml.installed
     fi
     # Enabled for boot by dh_installsystemd, but not started —
     # the operator reviews the node config first.
